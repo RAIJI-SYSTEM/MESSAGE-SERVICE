@@ -8,8 +8,14 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
+    globals: false,
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.ts"],
+    // Os testes de integração sobem um MongoDB em memória por arquivo: limita o paralelismo
+    pool: "forks",
+    maxWorkers: 2,
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov", "json-summary"],

@@ -29,6 +29,7 @@
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/bun": "^1.4.4",
     "@vitest/coverage-v8": "^4.1.12",
+    "mongodb-memory-server": "^10.4.3",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   }
