@@ -14,7 +14,7 @@ Métricas geradas
 O probe usa uma routing key própria (``RAIJI_AMQP_PROBE_ROUTING_KEY``, padrão
 ``loadtest.probe``) para NÃO poluir a fila do monolito. Para medir o caminho
 real até o push, configure ``RAIJI_AMQP_PROBE_ROUTING_KEY=message.created``
-(com o monolito no ar consumindo ``monolith.chat-messages``).
+(com o monolito no ar consumindo ``monolith.chat-messages.v2``).
 
 Limitações (por que o teste funcional continua sendo feito no Vitest/JUnit):
   - mede vazão/latência, não contrato (DLQ, retry, bindings);

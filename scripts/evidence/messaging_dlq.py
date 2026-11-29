@@ -16,8 +16,8 @@ KONG = os.environ.get("KONG_URL", "http://localhost:8000")
 MGMT = os.environ.get("RABBITMQ_MGMT_URL", "http://127.0.0.1:15672")
 AUTH = ("raiji", "raiji123")
 if SLUG.startswith("avxae"):
-    QUEUE = "monolith.chat-messages"
-    DLQ = "monolith.chat-messages.dlq"
+    QUEUE = "monolith.chat-messages.v2"
+    DLQ = "monolith.chat-messages.v2.dlq"
     EXCHANGE = "raiji.chat"
     ROUTING = "message.created"
 else:
