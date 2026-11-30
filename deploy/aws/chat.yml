@@ -1,0 +1,43 @@
+# =============================================================================
+# Máquina CHAT (AWS): o chat e o Mongo dele.
+# Fala com o Keycloak e o RabbitMQ da borda pelo IP privado (BORDA_IP).
+# Porta 3000 aberta só para a rede interna (Kong na borda).
+# Publicada pelo workflow .github/workflows/deploy-dev.yml.
+# =============================================================================
+name: raiji-chat
+services:
+  mongo:
+    image: mongo:8
+    container_name: raiji-chat-mongo
+    volumes:
+      - chat-db:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  chat:
+    image: ${ECR_REGISTRY:?ECR_REGISTRY obrigatório}/raiji-chat:${CHAT_IMAGE_TAG:?CHAT_IMAGE_TAG obrigatório}
+    container_name: raiji-chat
+    environment:
+      PORT: "3000"
+      MONGODB_URI: mongodb://mongo:27017/raiji
+      # iss dos tokens = URL pública (Kong); as chaves vêm do Keycloak pela rede privada
+      KEYCLOAK_ISSUER: ${PUBLIC_API_URL:?PUBLIC_API_URL obrigatório}/realms/raiji
+      KEYCLOAK_JWKS_URL: http://${BORDA_IP:?BORDA_IP obrigatório}:8180/realms/raiji/protocol/openid-connect/certs
+      KEYCLOAK_AUDIENCE: ""
+      RABBITMQ_URI: amqp://raiji:raiji123@${BORDA_IP}:5672
+      RABBITMQ_USERS_EXCHANGE: raiji.users
+      # Sem S3 por enquanto: o chat funciona só com texto
+      S3_BUCKET: ""
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+volumes:
+  chat-db:

@@ -1,0 +1,124 @@
+# =============================================================================
+# Deploy DEV do chat (main -> máquina "chat" na AWS).
+#
+# testes -> imagem no ECR (raiji-chat: dev-<sha>, dev-current) -> máquina chat.
+# A máquina do chat não tem acesso da internet: o deploy entra pela borda.
+# Os scripts de deploy vêm do repositório do monolito (fonte única).
+#
+# Variables (Settings -> Secrets and variables -> Actions):
+#   AWS_EC2_HOST_DEV, PUBLIC_API_URL_DEV, PRIVATE_IP_BORDA_DEV, PRIVATE_IP_CHAT_DEV
+# Secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; Environment "dev": AWS_SSH_KEY_DEV
+# =============================================================================
+name: Deploy DEV (main -> AWS chat)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-chat-dev
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: dev
+  ECR_REPOSITORY: raiji-chat
+  IMAGE_TAG: dev-${{ github.sha }}
+  MONOLITH_REPO: RAIJI-SYSTEM/AVXAE-CORE-MONOLITH
+
+jobs:
+  tests:
+    name: Testes (Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: npx vitest run
+
+  deploy:
+    name: Imagem + deploy na máquina chat
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts de deploy (repositório do monolito)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MONOLITH_REPO }}
+          ref: develop
+          path: .monolith
+          sparse-checkout: |
+            scripts/aws
+            infra/aws
+      - name: Região e variáveis
+        env:
+          BORDA_HOST: ${{ vars.AWS_EC2_HOST_DEV }}
+          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL_DEV }}
+          BORDA_IP: ${{ vars.PRIVATE_IP_BORDA_DEV }}
+          CHAT_IP: ${{ vars.PRIVATE_IP_CHAT_DEV }}
+        run: |
+          set -a; . .monolith/infra/aws/aws-config.env; set +a
+          echo "AWS_REGION_NAME=${AWS_REGION:?}" >> "$GITHUB_ENV"
+          for v in BORDA_HOST PUBLIC_API_URL BORDA_IP CHAT_IP; do
+            [[ -n "${!v}" ]] || { echo "::error::variable $v (sufixo _DEV) não configurada"; exit 1; }
+          done
+          mkdir -p scripts/aws && cp .monolith/scripts/aws/maquina.sh .monolith/scripts/aws/maquina-remote.sh scripts/aws/
+          umask 077
+          {
+            echo "CHAT_IMAGE_TAG=$IMAGE_TAG"
+            echo "PUBLIC_API_URL=$PUBLIC_API_URL"
+            echo "BORDA_IP=$BORDA_IP"
+          } > "$RUNNER_TEMP/maquina.env"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION_NAME }}
+      - name: Login no ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build & push (dev-<sha> e dev-current)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:dev-current
+          cache-from: type=gha,scope=chat-dev
+          cache-to: type=gha,mode=max,scope=chat-dev
+      - name: Deploy (maquina.sh)
+        env:
+          MACHINE: chat
+          BORDA_HOST: ${{ vars.AWS_EC2_HOST_DEV }}
+          TARGET_IP: ${{ vars.PRIVATE_IP_CHAT_DEV }}
+          SSH_PRIVATE_KEY: ${{ secrets.AWS_SSH_KEY_DEV }}
+          SYNC: deploy/aws/chat.yml
+          COMPOSE_FILE: deploy/aws/chat.yml
+          ENV_FILE: ${{ runner.temp }}/maquina.env
+        run: ./scripts/aws/maquina.sh
+      - name: Conferir de fora (login de teste + /chat/users/me pelo Kong)
+        env:
+          URL: ${{ vars.PUBLIC_API_URL_DEV }}
+          SMOKE_USERNAME: ${{ secrets.SMOKE_USERNAME_DEV || 'teste' }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD_DEV || 'teste123' }}
+        run: |
+          for i in $(seq 1 18); do
+            token="$(curl -s "$URL/realms/raiji/protocol/openid-connect/token" -d grant_type=password -d client_id=raiji-api \
+              --data-urlencode "username=$SMOKE_USERNAME" --data-urlencode "password=$SMOKE_PASSWORD" | jq -r '.access_token // empty')"
+            code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$URL/chat/users/me" || true)"
+            [[ "$code" == 200 ]] && { echo "chat respondendo pelo Kong ✔"; exit 0; }
+            echo "tentativa $i: HTTP $code"; sleep 10
+          done
+          exit 1
