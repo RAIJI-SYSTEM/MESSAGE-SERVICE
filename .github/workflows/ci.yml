@@ -1,0 +1,80 @@
+# =============================================================================
+# CI do chat (MESSAGE-SERVICE)
+# Roda em todo Pull Request e em push para main/develop/entrega.
+#   1. typecheck   -> TypeScript sem emitir arquivos
+#   2. tests       -> Vitest (unitários + integração com MongoDB em memória)
+#   3. coverage    -> cobertura V8 + artefato do relatório
+# =============================================================================
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop, "test/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Typecheck + testes + cobertura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Instalar dependências
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bunx tsc --noEmit
+
+      - name: Testes com cobertura
+        run: bun run coverage
+
+      - name: Publicar cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-coverage
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publicar relatório de testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-test-results
+          path: |
+            reports/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  mutation:
+    name: Teste de mutação (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - run: bun install --frozen-lockfile
+      - run: bunx stryker run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-mutation
+          path: reports/mutation/
+          retention-days: 14
