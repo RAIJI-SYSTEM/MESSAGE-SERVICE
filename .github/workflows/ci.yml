@@ -120,9 +120,12 @@ jobs:
       - name: Clonar monólito (stack)
         run: |
           BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          git clone --depth 1 --branch "$BRANCH" \
+          # A integração do monólito é a `develop` (a `main` dele é antiga): na `main`
+          # deste repositório, ou sem branch de mesmo nome, usa a `develop` do monólito.
+          MONO_BRANCH="$BRANCH"; [ "$BRANCH" = main ] && MONO_BRANCH=develop
+          git clone --depth 1 --branch "$MONO_BRANCH" \
             https://github.com/RAIJI-SYSTEM/AVXAE-CORE-MONOLITH.git "$RUNNER_TEMP/avxae-core-monolith" \
-            || git clone --depth 1 \
+            || git clone --depth 1 --branch develop \
             https://github.com/RAIJI-SYSTEM/AVXAE-CORE-MONOLITH.git "$RUNNER_TEMP/avxae-core-monolith"
 
       - name: Subir stack completa (chat usa este repositório)
@@ -213,9 +216,12 @@ jobs:
       - name: Clonar monólito (stack)
         run: |
           BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          git clone --depth 1 --branch "$BRANCH" \
+          # A integração do monólito é a `develop` (a `main` dele é antiga): na `main`
+          # deste repositório, ou sem branch de mesmo nome, usa a `develop` do monólito.
+          MONO_BRANCH="$BRANCH"; [ "$BRANCH" = main ] && MONO_BRANCH=develop
+          git clone --depth 1 --branch "$MONO_BRANCH" \
             https://github.com/RAIJI-SYSTEM/AVXAE-CORE-MONOLITH.git "$RUNNER_TEMP/avxae-core-monolith" \
-            || git clone --depth 1 \
+            || git clone --depth 1 --branch develop \
             https://github.com/RAIJI-SYSTEM/AVXAE-CORE-MONOLITH.git "$RUNNER_TEMP/avxae-core-monolith"
 
       - name: Subir stack do chat (sem o app Java)
