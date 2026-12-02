@@ -69,8 +69,11 @@ jobs:
         run: |
           set -a; . .monolith/infra/aws/aws-config.env; set +a
           echo "AWS_REGION_NAME=${AWS_REGION:?}" >> "$GITHUB_ENV"
+          # Nome da variable no GitHub (Settings -> Secrets and variables -> Actions -> Variables)
+          declare -A GH=([BORDA_HOST]=AWS_EC2_HOST_DEV [PUBLIC_API_URL]=PUBLIC_API_URL_DEV
+                         [BORDA_IP]=PRIVATE_IP_BORDA_DEV [CHAT_IP]=PRIVATE_IP_CHAT_DEV)
           for v in BORDA_HOST PUBLIC_API_URL BORDA_IP CHAT_IP; do
-            [[ -n "${!v}" ]] || { echo "::error::variable $v (sufixo _DEV) não configurada"; exit 1; }
+            [[ -n "${!v}" ]] || { echo "::error::variable ${GH[$v]} não configurada neste repositório"; exit 1; }
           done
           mkdir -p scripts/aws && cp .monolith/scripts/aws/maquina.sh .monolith/scripts/aws/maquina-remote.sh scripts/aws/
           umask 077
