@@ -30,8 +30,10 @@ services:
       KEYCLOAK_AUDIENCE: ""
       RABBITMQ_URI: amqp://raiji:raiji123@${BORDA_IP}:5672
       RABBITMQ_USERS_EXCHANGE: raiji.users
-      # Sem S3 por enquanto: o chat funciona só com texto
-      S3_BUCKET: ""
+      # Mídia (fotos, áudios, documentos): bucket privado criado pelo bootstrap-aws.sh do monólito.
+      # Sem endpoint e sem chaves: o acesso vem do papel IAM da máquina. Vazio = só texto.
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-us-east-2}
     ports:
       - "3000:3000"
     restart: unless-stopped

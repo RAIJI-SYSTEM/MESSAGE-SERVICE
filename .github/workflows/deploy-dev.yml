@@ -87,6 +87,13 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION_NAME }}
+      - name: Bucket da mídia do chat (o mesmo nome que o bootstrap-aws.sh cria)
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          {
+            echo "S3_BUCKET=raiji-dev-chat-media-$account"
+            echo "AWS_REGION=$AWS_REGION_NAME"
+          } >> "$RUNNER_TEMP/maquina.env"
       - name: Login no ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
