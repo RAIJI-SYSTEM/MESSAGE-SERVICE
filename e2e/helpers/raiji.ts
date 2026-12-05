@@ -1,7 +1,7 @@
 import { APIRequestContext, expect } from "@playwright/test";
 
 /** URLs do sistema em execução local (docker-compose + front). */
-export const KONG = process.env.KONG_URL ?? "http://localhost:8000";
+export const KONG = process.env.KONG_URL ?? process.env.E2E_BASE_URL ?? "http://localhost:8000";
 export const KC_ADMIN = process.env.KEYCLOAK_ADMIN_URL ?? "http://localhost:8180";
 export const CHAT = `${KONG}/chat`;
 

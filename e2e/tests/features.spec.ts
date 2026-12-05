@@ -4,6 +4,12 @@ import { CHAT, auth, createUser } from "../helpers/raiji";
 const idOf = (body: Record<string, unknown>) => String(body.id ?? body._id);
 
 test.describe("MESSAGE-SERVICE — funcionalidades", () => {
+  // Em um ambiente compartilhado/produção, E2E_READONLY=1 evita criar usuários,
+  // grupos, mensagens e exclusões. O CI local continua com o valor padrão (0).
+  test.beforeEach(() => {
+    test.skip(process.env.E2E_READONLY === "1", "E2E_READONLY=1: jornada destrutiva desativada");
+  });
+
   test("grupos: criar, listar, renomear, membros e excluir", async ({ request }) => {
     const owner = await createUser(request, "PASSENGER");
     const member = await createUser(request, "PASSENGER");

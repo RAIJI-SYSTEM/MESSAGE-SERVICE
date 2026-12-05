@@ -22,11 +22,13 @@ export default defineConfig({
       reportsDirectory: "coverage",
       include: ["src/**/*.ts"],
       exclude: ["src/server.ts"],
+      // Gate documentado: 70% de linhas/statements/funções e 60% de branches.
+      // A cobertura global atual (~89%) atende; o gate não deve ser rebaixado.
       thresholds: {
-        lines: 50,
-        statements: 50,
-        functions: 50,
-        branches: 40,
+        lines: 70,
+        statements: 70,
+        functions: 70,
+        branches: 60,
       },
     },
   },

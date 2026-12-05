@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Teste de resiliência: evento inválido vai para a DLQ e um evento válido é reprocessado."""
+"""Teste de resiliência: evento inválido vai para a DLQ e um evento válido é reprocessado.
+
+No monólito (AVXAE), "reprocessado" precisa de evidência do RabbitMQ: capturamos
+os contadores da fila ``monolith.chat-messages.v2`` antes de publicar o evento
+válido e só confirmamos quando o consumidor entrega/ack a mensagem (ou quando a
+fila que ficou pendente volta a drenar). Não basta o nome do serviço.
+"""
 import json
 import os
 import sys
@@ -40,21 +46,72 @@ def token():
     return r.json()["access_token"]
 
 
+def queue_state(queue: str) -> dict:
+    """Contadores da fila pela API de gestão do RabbitMQ."""
+    response = requests.get(f"{MGMT}/api/queues/%2F/{queue}", auth=AUTH, timeout=10)
+    response.raise_for_status()
+    data = response.json()
+    stats = data.get("message_stats") or {}
+    return {
+        "messages": int(data.get("messages") or 0),
+        "consumers": int(data.get("consumers") or 0),
+        "publish": int(stats.get("publish") or 0),
+        "deliver": int(stats.get("deliver") or 0),
+        "deliver_get": int(stats.get("deliver_get") or 0),
+        "ack": int(stats.get("ack") or 0),
+    }
+
+
+def wait_for_processing(before: dict, timeout: float = 20.0) -> dict:
+    """Espera o consumidor processar a mensagem publicada e devolve a evidência."""
+    deadline = time.monotonic() + timeout
+    saw_pending = before["messages"] > 0
+    last = before
+    while time.monotonic() < deadline:
+        last = queue_state(QUEUE)
+        if last["messages"] > before["messages"]:
+            saw_pending = True
+        published = last["publish"] > before["publish"]
+        consumed = (
+            last["ack"] > before["ack"]
+            or last["deliver"] > before["deliver"]
+            or last["deliver_get"] > before["deliver_get"]
+        )
+        # Evidência principal: a mensagem foi entregue/ackada e a fila não
+        # acumulou. Fallback: vimos a mensagem pendente e a fila drenou.
+        if published and consumed and last["messages"] <= before["messages"]:
+            return last
+        if published and saw_pending and last["messages"] == 0:
+            return last
+        time.sleep(0.25)
+    raise RuntimeError(
+        "evento válido não foi processado pelo consumidor: "
+        f"fila {QUEUE}, antes={before}, depois={last} (consumers={last['consumers']})"
+    )
+
+
+def publish(payload: str):
+    requests.post(
+        f"{MGMT}/api/exchanges/%2F/{EXCHANGE}/publish",
+        auth=AUTH,
+        json={"properties": {}, "routing_key": ROUTING, "payload": payload, "payload_encoding": "string"},
+        timeout=10,
+    ).raise_for_status()
+
+
 def main():
     jwt = token()
     sub = requests.get(f"{KONG}/api/me", headers={"Authorization": f"Bearer {jwt}"}, timeout=10).json()["sub"]
-    # Usa a API de gestão do RabbitMQ (porta 15672), já exposta no host.
-    requests.delete(f"{MGMT}/api/queues/%2F/{DLQ}/contents", auth=AUTH, timeout=10)
+
+    purged = requests.delete(f"{MGMT}/api/queues/%2F/{DLQ}/contents", auth=AUTH, timeout=10)
+    if purged.status_code not in (200, 204):
+        raise RuntimeError(f"não foi possível limpar a DLQ {DLQ}: HTTP {purged.status_code}")
+
     if SLUG.startswith("avxae"):
         invalid = "{invalido"
     else:
         invalid = json.dumps({"type": "ride.created", "rideId": RIDE, "driverId": sub, "passengerIds": "invalido"})
-    requests.post(
-        f"{MGMT}/api/exchanges/%2F/{EXCHANGE}/publish",
-        auth=AUTH,
-        json={"properties": {}, "routing_key": ROUTING, "payload": invalid if isinstance(invalid, str) else json.dumps(invalid), "payload_encoding": "string"},
-        timeout=10,
-    ).raise_for_status()
+    publish(invalid)
     steps.append(("1. Evento inválido publicado", "OK"))
 
     dead = None
@@ -65,12 +122,18 @@ def main():
             json={"count": 10, "ackmode": "ack_requeue_false", "encoding": "auto"},
             timeout=10,
         )
+        response.raise_for_status()
         for item in response.json():
             payload = item["payload"]
             if SLUG.startswith("avxae"):
-                dead = payload
-                break
-            parsed = json.loads(payload)
+                if payload == invalid:
+                    dead = payload
+                    break
+                continue
+            try:
+                parsed = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
             if parsed.get("rideId") == RIDE:
                 dead = parsed
                 break
@@ -85,28 +148,35 @@ def main():
         valid = {"conversationId": RIDE, "senderId": sub, "title": "E2E", "preview": "ok", "recipientIds": []}
     else:
         valid = {"type": "ride.created", "rideId": RIDE, "driverId": sub, "passengerIds": []}
-    requests.post(
-        f"{MGMT}/api/exchanges/%2F/{EXCHANGE}/publish",
-        auth=AUTH,
-        json={"properties": {}, "routing_key": ROUTING, "payload": json.dumps(valid), "payload_encoding": "string"},
-        timeout=10,
-    ).raise_for_status()
-    steps.append(("3. Evento válido republicado", "OK"))
 
-    ok = SLUG.startswith("avxae")
-    for _ in range(0 if ok else 30):
-        r = requests.get(
-            f"{KONG}/chat/conversations/by-ride/{RIDE}",
-            headers={"Authorization": f"Bearer {jwt}"},
-            timeout=10,
-        )
-        if r.status_code == 200:
-            ok = True
-            break
-        time.sleep(0.5)
-    if not ok:
-        raise RuntimeError("evento válido não foi reprocessado pelo chat")
-    steps.append(("4. Reprocessamento confirmado", "OK"))
+    if SLUG.startswith("avxae"):
+        # Evidência objetiva do reprocessamento: contadores da fila antes/depois.
+        before = queue_state(QUEUE)
+        publish(json.dumps(valid))
+        steps.append(("3. Evento válido republicado", "OK"))
+        after = wait_for_processing(before)
+        steps.append((
+            "4. Reprocessamento confirmado",
+            f"OK — fila {QUEUE}: ack {before['ack']}→{after['ack']}, "
+            f"deliver {before['deliver']}→{after['deliver']}, mensagens {before['messages']}→{after['messages']}",
+        ))
+    else:
+        publish(json.dumps(valid))
+        steps.append(("3. Evento válido republicado", "OK"))
+        ok = False
+        for _ in range(30):
+            r = requests.get(
+                f"{KONG}/chat/conversations/by-ride/{RIDE}",
+                headers={"Authorization": f"Bearer {jwt}"},
+                timeout=10,
+            )
+            if r.status_code == 200:
+                ok = True
+                break
+            time.sleep(0.5)
+        if not ok:
+            raise RuntimeError("evento válido não foi reprocessado pelo chat")
+        steps.append(("4. Reprocessamento confirmado", "OK"))
 
     rows = "".join(f"<tr><td>{a}</td><td class='ok'>{b}</td></tr>" for a, b in steps)
     html = f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8">
@@ -118,7 +188,7 @@ table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #d1d5db;padd
 <h1>Teste de Mensageria — DLQ e reprocessamento</h1>
 <p><strong>Serviço:</strong> {SLUG}</p>
 <table><tr><th>Etapa</th><th>Resultado</th></tr>{rows}</table>
-<p>Evento de teste: <code>{RIDE}</code>. A DLQ usada foi <code>{DLQ}</code>; a mensagem inválida foi retirada e uma válida foi republicada no exchange <code>raiji.rides</code>.</p>
+<p>Evento de teste: <code>{RIDE}</code>. A DLQ usada foi <code>{DLQ}</code>; a mensagem inválida foi retirada e uma válida foi republicada no exchange <code>{EXCHANGE}</code> (routing key <code>{ROUTING}</code>).</p>
 </html>"""
     (OUT / f"{SLUG}_dlq.html").write_text(html, encoding="utf-8")
     print(f"{SLUG}: DLQ + reprocessamento OK")

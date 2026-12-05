@@ -6,7 +6,7 @@ import { HttpError } from "../../src/shared/errors";
 declare module "fastify" {
   interface FastifyInstance {
     authenticate(req: import("fastify").FastifyRequest): Promise<void>;
-    publishEvent(exchange: string, routingKey: string, payload: unknown): void;
+    publishEvent(exchange: string, routingKey: string, payload: unknown): Promise<boolean> | void;
   }
   interface FastifyRequest {
     user: AuthUser;
@@ -41,6 +41,7 @@ export async function buildTestApp(...plugins: FastifyPluginAsync[]): Promise<Te
   });
   app.decorate("publishEvent", (exchange: string, routingKey: string, payload: unknown) => {
     published.push({ exchange, routingKey, payload });
+    return true;
   });
 
   // Mesmo tratamento de erro do app real (app.ts)

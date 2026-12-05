@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import random
+from urllib.parse import urlparse
 
 from locust import HttpUser, between, task
 
@@ -32,7 +33,10 @@ class ChatScaleUser(HttpUser):
 
     def on_start(self) -> None:
         self.base = random.choice(URLS)
-        self.instance = self.base.rsplit(":", 1)[-1]
+        # host:porta separa réplicas mesmo com USE_IPS=1 (IPs diferentes) e
+        # também separa portas distintas no modo localhost.
+        parsed = urlparse(self.base)
+        self.instance = f"{parsed.hostname}:{parsed.port or (443 if parsed.scheme == 'https' else 80)}"
         self.headers = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
 
     @task(8)

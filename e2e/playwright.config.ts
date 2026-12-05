@@ -16,7 +16,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: process.env.KONG_URL ?? "http://localhost:8000",
+    baseURL: process.env.KONG_URL ?? process.env.E2E_BASE_URL ?? "http://localhost:8000",
     extraHTTPHeaders: { Accept: "application/json" },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
