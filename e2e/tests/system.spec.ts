@@ -18,6 +18,12 @@ import {
  * carona criada/aceita -> evento RabbitMQ -> grupo disponível no chat.
  */
 test.describe("MESSAGE-SERVICE — sistema", () => {
+  // O cenário de carona cria usuários/veículo/carona; em produção use
+  // E2E_READONLY=1 para não mutar dados.
+  test.beforeEach(() => {
+    test.skip(process.env.E2E_READONLY === "1", "E2E_READONLY=1: jornada destrutiva desativada");
+  });
+
   test("health indireto, autenticação e bloqueio sem token", async ({ request }) => {
     const anonymous = await request.get(`${CHAT}/conversations`);
     expect(anonymous.status()).toBe(401);

@@ -104,6 +104,13 @@ table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #d1d5db;padd
 </html>"""
     (REPORT / f"{SLUG}_quebra.html").write_text(html, encoding="utf-8")
     print(f"{SLUG}: {failed}/{total} falhas ({pct:.2f}%) — {status}")
+    if failed == 0:
+        print(
+            f"ERRO: a quebra proposital não foi detectada por nenhum teste ({total} executados); "
+            "o job de regressão deve falhar.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 finally:
     if added:
         subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],

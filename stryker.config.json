@@ -6,16 +6,24 @@
     "src/modules/messages/message-events.ts",
     "src/modules/rides/ride-events.ts",
     "src/modules/users/user-events.ts",
+    "src/config/storage.ts",
     "src/shared/errors.ts",
     "src/shared/schemas.ts"
   ],
   "coverageAnalysis": "perTest",
-  "inPlace": true,
+  "inPlace": false,
   "reporters": [
     "html",
+    "json",
     "clear-text",
     "progress"
   ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/chat/mutation.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/chat/mutation.json"
+  },
   "thresholds": {
     "high": 95,
     "low": 90,

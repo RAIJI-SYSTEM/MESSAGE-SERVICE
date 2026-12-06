@@ -9,6 +9,10 @@ const idOf = (body: Record<string, unknown>) => String(body.id ?? body._id);
  * em uma página do navegador para que o Playwright grave o vídeo.
  */
 test.describe("MESSAGE-SERVICE — tour guiado em vídeo", () => {
+  test.beforeEach(() => {
+    test.skip(process.env.E2E_READONLY === "1", "E2E_READONLY=1: demo cria dados e foi desativado");
+  });
+
   test("jornada completa: grupo, membros, mensagens e exclusão", async ({ page }) => {
     await startDemo(
       page,
