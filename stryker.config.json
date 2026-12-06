@@ -11,7 +11,7 @@
     "src/shared/schemas.ts"
   ],
   "coverageAnalysis": "perTest",
-  "inPlace": false,
+  "inPlace": true,
   "reporters": [
     "html",
     "json",
