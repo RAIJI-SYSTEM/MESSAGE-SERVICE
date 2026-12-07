@@ -25,6 +25,9 @@ class PublicEndpoints(HttpUser):
     @tag("public", "read")
     @task(3)
     def health(self) -> None:
+        # /actuator/health é do monólito: fora desta suíte (RAIJI_MONOLITH_ENABLED=false) não mede.
+        if not config.MONOLITH_ENABLED:
+            return
         with self.client.get(
             # /actuator/health é público; /api/actuator/health exige JWT (401)
             "/actuator/health",
@@ -39,24 +42,31 @@ class PublicEndpoints(HttpUser):
     @task(2)
     def realm_discovery(self) -> None:
         # O front busca o discovery a cada login: é o primeiro request do fluxo OIDC.
-        resp = self.client.get(
+        with self.client.get(
             f"{config.GATEWAY}/realms/{config.REALM}/.well-known/openid-configuration",
             name="public: GET realm discovery",
             timeout=config.HTTP_TIMEOUT,
-        )
-        if resp.status_code != 200:
-            resp.failure(f"discovery {resp.status_code}")
+            catch_response=True,
+        ) as resp:
+            if resp.status_code != 200:
+                resp.failure(f"discovery {resp.status_code}")
 
     @tag("public", "read", "front")
     @task(1)
     def front_home(self) -> None:
         # Em produção o Next serve HTML pré-renderizado; em `next dev` cada hit
         # compila. Ver README (seção "Como o front é medido").
-        resp = self.client.get(
-            config.FRONT + "/", name="front: GET /", timeout=config.HTTP_TIMEOUT
-        )
-        if resp.status_code != 200:
-            resp.failure(f"home {resp.status_code}")
+        # Fora desta suíte (RAIJI_FRONT_ENABLED=false) não há front para medir.
+        if not config.FRONT_ENABLED:
+            return
+        with self.client.get(
+            config.FRONT + "/",
+            name="front: GET /",
+            timeout=config.HTTP_TIMEOUT,
+            catch_response=True,
+        ) as resp:
+            if resp.status_code != 200:
+                resp.failure(f"home {resp.status_code}")
 
 
 class TokenEndpoint(HttpUser):

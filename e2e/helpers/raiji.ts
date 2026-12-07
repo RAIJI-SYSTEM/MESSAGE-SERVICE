@@ -81,13 +81,16 @@ export async function createUser(
   extraRoles: string[] = [],
 ): Promise<E2EUser> {
   const username = `e2e-${role.toLowerCase()}-${randomSuffix()}`;
+  // O realm usa o e-mail como login (registrationEmailAsUsername): o Keycloak troca o
+  // username pelo e-mail, então é com o e-mail que se pede o token.
+  const email = `${username}@raiji.test`;
   const admin = await adminToken(request);
 
   const created = await request.post(`${KC_ADMIN}/admin/realms/raiji/users`, {
     headers: auth(admin),
     data: {
       username,
-      email: `${username}@raiji.test`,
+      email,
       firstName: "E2E",
       lastName: role === "DRIVER" ? "Driver" : "Passenger",
       enabled: true,
@@ -135,8 +138,8 @@ export async function createUser(
   );
   expect(assigned.status(), await assigned.text()).toBe(204);
 
-  const token = await getToken(request, username, USER_PASSWORD);
-  return { username, password: USER_PASSWORD, sub: sub!, token };
+  const token = await getToken(request, email, USER_PASSWORD);
+  return { username: email, password: USER_PASSWORD, sub: sub!, token };
 }
 
 export async function createVehicle(
