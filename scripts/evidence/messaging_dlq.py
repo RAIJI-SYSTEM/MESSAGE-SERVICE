@@ -6,6 +6,7 @@ os contadores da fila ``monolith.chat-messages.v2`` antes de publicar o evento
 válido e só confirmamos quando o consumidor entrega/ack a mensagem (ou quando a
 fila que ficou pendente volta a drenar). Não basta o nome do serviço.
 """
+import base64
 import json
 import os
 import sys
@@ -101,7 +102,9 @@ def publish(payload: str):
 
 def main():
     jwt = token()
-    sub = requests.get(f"{KONG}/api/me", headers={"Authorization": f"Bearer {jwt}"}, timeout=10).json()["sub"]
+    # O "sub" vem do próprio token: o CI do chat não sobe o monólito, então /api/me não existe aqui.
+    payload = jwt.split(".")[1]
+    sub = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
 
     purged = requests.delete(f"{MGMT}/api/queues/%2F/{DLQ}/contents", auth=AUTH, timeout=10)
     if purged.status_code not in (200, 204):
